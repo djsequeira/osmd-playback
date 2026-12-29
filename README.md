@@ -32,7 +32,7 @@ audio service is required. The module uses a browser AudioWorklet.
 
 ## Play a score
 
-Place a MusicXML file or compressed MXL archive at `score.mxl` on your site.
+Place a compressed MusicXML archive at `score.mxl` on your site.
 Serve the page below from the same directory. The module also works with an
 existing rendered OSMD instance using the SVG backend and an enabled cursor.
 
@@ -87,29 +87,93 @@ Set `options.soundFontUrl` to supply a different instrument bank.
 | `loop`, `metronome` | Set either to `true` or `false`. The metronome clicks on quarter notes. |
 | `dispose()` | Release audio and listeners. Call before replacing or disposing the OSMD instance. |
 
-The position callback supplies the time in seconds and the highlighted SVG
-elements. A repeated note seeks to its first occurrence. The player relinks
-notes after OSMD redraws the score. For diagnostics, `performanceFor(score)`
-returns the MIDI builder and the timed note frames without starting audio.
+### Callbacks and lifecycle
+
+The three callbacks are optional. The player starts preparing audio when
+constructed and never starts playback until you call `toggle()`.
+
+| Callback | When it runs |
+| --- | --- |
+| `onPositionChange(seconds, notes)` | While playing, after a seek and when the current highlight is restored after a redraw. A rest has no highlighted elements. |
+| `onPlayingChange(playing)` | When playback starts, pauses or ends. At the end of a non-looping score the player pauses and seeks to zero. |
+| `onError(error)` | When audio preparation or playback fails. The score stays visible. A subsequent toggle retries audio setup. |
+
+Use the position callback for the time display, slider and scrolling.
+A repeated note seeks to its first occurrence when clicked. After a resize
+OSMD replaces the SVG nodes, so use the elements supplied with each callback.
+The player restores the previous `score.OnRender` handler on disposal.
+
+Catch exceptions from `score.load()`, `score.render()` and `new OsmdPlayer(...)`
+in the caller. These steps can fail before an audio callback is available.
+When changing scores, call `player.dispose()` before `score.dispose()`.
+Disposing twice is safe. Create a fresh player for the next score.
+
+### Timing and musical interpretation
+
+A two-second score played at `speed = 2` takes one second of wall time.
+The slider range and `duration` remain two seconds. Pass the slider value
+straight to `seek()` and use the callback time without rescaling it.
+
+For diagnostics, `performanceFor(score)` returns `{ midi, frames }` without
+starting audio. Each frame has a `start` in MIDI ticks, a `time` in seconds
+and the written `notes` at that cursor position. Compare these with
+`midi.tracks[0].events` when investigating a wrong note or highlight.
+Repeats revisit the same printed note at later times. An ornament can have
+several MIDI attacks in one frame. A continuing tie has no new attack.
 
 Playback targets folk melodies and simple chords. Ornament pitches use the
 first staff's key. Grace notes borrow time from the following note. Slurs
 connect successive attacks and ties sustain the pitch. Complex polyphony and
 independent parts have limited support.
 
-## Test and package
+## Running the tests
+
+Run from the library source checkout or source ZIP. The tests use pytest
+and Playwright. They install the library into a temporary site served on
+localhost. No application server, database or npm installation is needed.
 
 ```sh
 python -m pip install pytest-playwright
 python -m playwright install chromium
 python -m pytest -q
-npm pack
 ```
 
-Tests run the installer in a temporary directory and serve the result on
-localhost. The npm archive includes the browser files, installer, README
-and licenses. Extract the archive and run `package/install.py` with the same
-arguments as above.
+For a release, run all three browser engines.
+
+```sh
+python -m playwright install chromium firefox webkit
+python -m pytest -q --browser chromium --browser firefox --browser webkit
+```
+
+| Area | What the suite checks |
+| --- | --- |
+| Installation | Files and notices survive a second installation. Unrelated files are preserved. |
+| Example | The HTML example above loads a compressed score, highlights a note and responds to Play and Pause. |
+| Interpretation | MIDI pitches, attacks, releases and timing for tempo changes, chords, rests, chained ties, repeats, alternate endings, slurs, grace notes, mordents and trills. |
+| Playback | Pause, restart, automatic reset, speed, looping, metronome events, custom soundfonts and retry after a failed download. |
+| Display and cleanup | Seeking, repeat clicks, redraws, rest highlights, event handler removal and disposal. |
+
+The suite checks MIDI and browser state. Listen to a representative score
+when changing the soundfont or synthesizer to check audible quality.
+Applications using the library can limit their own tests to score loading,
+control wiring, error presentation, switching scores and application features.
+
+### Troubleshooting
+
+- If highlighting works but audio fails, check HTTPS or localhost, the
+  worklet and soundfont requests, and the error passed to `onError`. Call
+  `toggle()` directly from a click so the browser can resume audio.
+- If WebKit on Linux reports `Failed to start the audio device`, check
+  GStreamer. The `autoaudiosink` element is in Ubuntu's
+  `gstreamer1.0-plugins-good` package.
+- For a timing failure, run `python -m pytest -q -k tempo` or
+  `python -m pytest -q -k endings` to isolate the MIDI and cursor tests.
+
+## Packaging
+
+Run `npm pack` to create a distribution archive with the browser files,
+installer, README and licenses. Extract it and run `package/install.py` with
+the same arguments as above. The source ZIP also includes the test suite.
 
 ## Third-party components
 
