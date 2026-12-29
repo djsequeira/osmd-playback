@@ -1,0 +1,9 @@
+{
+  "name": "osmd-playback",
+  "version": "0.1.0",
+  "description": "Play rendered OpenSheetMusicDisplay scores in a browser with SpessaSynth",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./browser/osmd_player.js",
+  "files": ["browser", "licenses", "install.py"]
+}
